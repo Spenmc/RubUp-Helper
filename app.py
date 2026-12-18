@@ -27,7 +27,9 @@ class RubUpHelper:
         self.root.minsize(900, 600)
         self.theme_name = "Neon Purple"
         self.theme = THEMES[self.theme_name]
-        self.score = random.randint(55, 94)
+        self.score = random.randint(35, 92)
+        self.score_display = self.score
+        self.score_animation_id = None
         self.page = "Главная"
         self.api_url = ""
         self.nft_items = []
@@ -118,7 +120,7 @@ class RubUpHelper:
         card.pack(fill="x", pady=(0,18))
         tk.Label(card, text="RUBUP SCORE", bg=t["panel"], fg=t["muted"],
                  font=("Segoe UI", 10, "bold")).pack(pady=(24,8))
-        self.score_canvas = tk.Canvas(card, width=260, height=260, bg=t["panel"], highlightthickness=0)
+        self.score_canvas = tk.Canvas(card, width=320, height=320, bg=t["panel"], highlightthickness=0)
         self.score_canvas.pack(pady=(0,22))
         self._draw_score()
 
@@ -150,20 +152,86 @@ class RubUpHelper:
         t = self.theme
         c = self.score_canvas
         c.delete("all")
-        c.create_oval(24,24,236,236, outline=t["panel2"], width=15)
-        extent = int(359 * self.score / 100)
-        c.create_arc(24,24,236,236, start=90, extent=-extent, style="arc",
-                     outline=t["accent"], width=15)
-        c.create_text(130,112, text=str(self.score), fill=t["text"],
-                      font=("Segoe UI", 42, "bold"))
-        c.create_text(130,157, text="SCORE", fill=t["muted"],
-                      font=("Segoe UI", 10, "bold"))
+        cx = cy = 160
+        outer = 132
+        inner = 91
+        value = max(0, min(100, self.score_display))
+        extent = int(359 * value / 100)
+
+        # Subtle outer neon frame and dark progress track.
+        c.create_oval(cx-outer, cy-outer, cx+outer, cy+outer,
+                      outline=t["panel2"], width=2)
+        c.create_arc(cx-outer+15, cy-outer+15, cx+outer-15, cy+outer-15,
+                     start=90, extent=-359, style="arc",
+                     outline=t["panel2"], width=13)
+
+        # Multiple strokes create a neon glow around the active progress arc.
+        glow = self._neon_glow_colors(t["accent"])
+        for width, color in ((25, glow[0]), (19, glow[1]), (13, t["accent"])):
+            c.create_arc(cx-outer+15, cy-outer+15, cx+outer-15, cy+outer-15,
+                         start=90, extent=-extent, style="arc",
+                         outline=color, width=width)
+
+        c.create_oval(cx-inner, cy-inner, cx+inner, cy+inner,
+                      outline=t["panel2"], width=2)
+        c.create_oval(cx-inner+9, cy-inner+9, cx+inner-9, cy+inner-9,
+                      outline=t["bg"], width=1)
+        c.create_text(cx, cy-8, text=str(int(round(value))), fill=t["text"],
+                      font=("Segoe UI", 48, "bold"))
+        c.create_text(cx, cy+39, text="S C O R E", fill=t["muted"],
+                      font=("Segoe UI", 9, "bold"))
+
+        # Bright endpoint marker follows the current score.
+        import math
+        angle = math.radians(90 - 359 * value / 100)
+        radius = outer - 15
+        px = cx + radius * math.cos(angle)
+        py = cy - radius * math.sin(angle)
+        c.create_oval(px-5, py-5, px+5, py+5,
+                      fill=t["text"], outline=t["accent"], width=3)
+
+    def _neon_glow_colors(self, color):
+        palettes = {
+            "#9a72ff": ("#39265f", "#6845b8"),
+            "#39a9ff": ("#123b62", "#226da8"),
+            "#35c98a": ("#164b36", "#23845b"),
+        }
+        return palettes.get(color, (color, color))
+
+    def _animate_score_to(self, target):
+        if self.score_animation_id is not None:
+            try:
+                self.root.after_cancel(self.score_animation_id)
+            except tk.TclError:
+                pass
+            self.score_animation_id = None
+
+        start_value = self.score_display
+        steps = 24
+        state = {"step": 0}
+
+        def animate():
+            state["step"] += 1
+            progress = state["step"] / steps
+            eased = 1 - (1 - progress) ** 3
+            self.score_display = start_value + (target - start_value) * eased
+            if self.page == "Главная":
+                self._draw_score()
+            if state["step"] < steps:
+                self.score_animation_id = self.root.after(25, animate)
+            else:
+                self.score_display = target
+                self.score_animation_id = None
+                if self.page == "Главная":
+                    self._draw_score()
+
+        animate()
 
     def _tick_score(self):
-        self.score = max(0, min(100, self.score + random.choice([-4,-3,-2,-1,1,2,3,4])))
-        if self.page == "Главная":
-            self._draw_score()
-        self.root.after(random.randint(2000,3000), self._tick_score)
+        # New independent Score value every 2–3 seconds, like Galbrex Helper.
+        self.score = random.randint(0, 100)
+        self._animate_score_to(self.score)
+        self.root.after(random.randint(2000, 3000), self._tick_score)
 
     def _settings(self):
         t = self.theme
